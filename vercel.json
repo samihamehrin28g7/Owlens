@@ -1,0 +1,20 @@
+{
+    "version": 2,
+    "builds": [
+        {
+            "src": "owlens-backend/server.js",
+            "use": "@vercel/node",
+            "config": {
+                "includeFiles": [
+                    "owlens-frontend/**"
+                ]
+            }
+        }
+    ],
+    "routes": [
+        {
+            "src": "/(.*)",
+            "dest": "owlens-backend/server.js"
+        }
+    ]
+}
