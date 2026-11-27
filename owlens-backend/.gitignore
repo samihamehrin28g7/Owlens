@@ -1,0 +1,11 @@
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+
+# Dependencies and runtime files
+node_modules/
+uploads/*
+!uploads/.gitkeep
+*.log
+.DS_Store
