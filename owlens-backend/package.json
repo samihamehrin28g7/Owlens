@@ -12,6 +12,8 @@
     "test:ai": "node scripts/testAI.js"
   },
   "dependencies": {
+    "@vercel/blob": "^2.9.0",
+    "@vercel/functions": "^3.12.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
@@ -19,9 +21,9 @@
     "express-rate-limit": "^7.4.0",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "nodemailer": "^6.9.16",
     "mongoose": "^8.6.0",
     "multer": "^2.0.2",
+    "nodemailer": "^6.9.16",
     "pdf-parse": "^1.1.1",
     "stripe": "^17.0.0"
   },

@@ -4,17 +4,29 @@ const { extractPdfText, ExtractionError } = require('./pdfExtract');
 const { splitSections, guessTitle } = require('./sectionSplitter');
 const { parseReferences } = require('./referenceParser');
 
+// Use the local temporary copy if it exists; otherwise download the permanent copy from Blob.
+async function loadPdfBuffer(paper) {
+  try {
+    return await fs.readFile(paper.filePath);
+  } catch (err) {
+    if (!paper.pdfUrl) throw err;
+    const res = await fetch(paper.pdfUrl);
+    if (!res.ok) throw new Error(`Blob download failed with status ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+}
+
 // FR-03: runs after the upload response was sent. Status goes processing -> ready | failed.
 async function processPaper(paperId) {
   const paper = await Paper.findById(paperId);
   if (!paper) return;
 
   const progress = (percent, step) =>
-    Paper.updateOne({ _id: paper._id }, { $set: { progress: { percent, step } } }).catch(() => {});
+    Paper.updateOne({ _id: paper._id }, { $set: { progress: { percent, step } } }).catch(() => { });
 
   try {
     await progress(10, 'Reading the PDF file');
-    const buffer = await fs.readFile(paper.filePath);
+    const buffer = await loadPdfBuffer(paper);
     await progress(25, 'Extracting text');
     const { text, pageCount, metaTitle, pageStarts } = await extractPdfText(buffer);
 

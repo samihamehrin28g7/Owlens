@@ -3,6 +3,7 @@ const multer = require('multer');
 const crypto = require('crypto');
 const fs = require('fs/promises');
 const path = require('path');
+const { put, del } = require('@vercel/blob');
 const { UPLOAD_DIR, MAX_PDF_BYTES } = require('../config/env');
 const { Paper, UsageLog } = require('../models');
 const auth = require('../middleware/auth');
@@ -70,7 +71,7 @@ router.post(
     if (!file) throw new UploadError('Choose a PDF file to upload.');
 
     if (!(await looksLikePdf(file.path))) {
-      await fs.unlink(file.path).catch(() => {});
+      await fs.unlink(file.path).catch(() => { });
       throw new UploadError('This file is not a valid PDF.');
     }
 
@@ -78,9 +79,16 @@ router.post(
     const { checkPaperQuota } = require('../services/billingService');
     const quota = await checkPaperQuota(req.user._id);
     if (!quota.allowed) {
-      await fs.unlink(file.path).catch(() => {});
+      await fs.unlink(file.path).catch(() => { });
       throw new UploadError(`You have used all ${quota.limit} papers on the ${quota.planName} plan this month. Upgrade your plan to upload more.`, 402);
     }
+
+    // Permanent copy in Vercel Blob (survives redeploys and serverless restarts)
+    const blob = await put(
+      `papers/${req.user._id}/${crypto.randomUUID()}.pdf`,
+      await fs.readFile(file.path),
+      { access: 'public', contentType: 'application/pdf' }
+    );
 
     let paper;
     try {
@@ -88,12 +96,14 @@ router.post(
         user: req.user._id,
         title: path.basename(file.originalname, path.extname(file.originalname)).slice(0, 300) || 'Untitled paper',
         originalFileName: file.originalname.slice(0, 300),
-        filePath: file.path,
+        filePath: file.path, // temporary working copy, used only during extraction
+        pdfUrl: blob.url,    // permanent copy
         fileSizeBytes: file.size,
         status: 'processing',
       });
     } catch (err) {
-      await fs.unlink(file.path).catch(() => {});
+      await fs.unlink(file.path).catch(() => { });
+      await del(blob.url).catch(() => { });
       throw err;
     }
 
@@ -136,9 +146,11 @@ router.post('/:id/locate', asyncHandler(async (req, res) => {
 }));
 
 // Serves the original PDF (only to its owner) so "View in paper" can open it at a page.
+// Redirects to the permanent Blob copy; falls back to the local file for papers uploaded before this change.
 router.get('/:id/file', asyncHandler(async (req, res) => {
   const paper = await findOwnedPaper(req.params.id, req.user._id);
   if (!paper) return res.status(404).json({ message: 'Paper not found.' });
+  if (paper.pdfUrl) return res.redirect(302, paper.pdfUrl); // the #page=7 part is kept by the browser
   try { await fs.access(paper.filePath); } catch (e) { return res.status(404).json({ message: 'The original PDF file is no longer on the server.' }); }
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', 'inline');
@@ -150,7 +162,9 @@ router.post('/:id/retry', asyncHandler(async (req, res) => {
   const paper = await findOwnedPaper(req.params.id, req.user._id);
   if (!paper) return res.status(404).json({ message: 'Paper not found.' });
   if (paper.status !== 'failed') return res.status(409).json({ message: 'Only failed papers can be retried.' });
-  try { await fs.access(paper.filePath); } catch (e) { return res.status(409).json({ message: 'The original PDF file is no longer on the server, so this paper cannot be retried. Delete it and upload the PDF again.' }); }
+  if (!paper.pdfUrl) {
+    try { await fs.access(paper.filePath); } catch (e) { return res.status(409).json({ message: 'The original PDF is missing, so this paper cannot be retried. Delete it and upload the PDF again.' }); }
+  }
   await Paper.updateOne({ _id: paper._id }, { $set: { status: 'processing', uploadedAt: new Date(), progress: { percent: 5, step: 'Uploading' } }, $unset: { failureReason: '' } });
   res.status(202).json({ ok: true });
   setImmediate(() => processPaper(paper._id).catch((e) => console.error('[processPaper]', e)));

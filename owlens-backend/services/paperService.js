@@ -1,6 +1,7 @@
 const fs = require('fs/promises');
 const path = require('path');
 const mongoose = require('mongoose');
+const { del } = require('@vercel/blob');
 const { UPLOAD_DIR } = require('../config/env');
 const {
   Paper, Summary, ResearchGap, Citation, AccuracyScore,
@@ -70,8 +71,15 @@ async function deletePaperCascade(paperId, userId) {
     await deleteRecordsSequentially(paper._id);
   }
 
-  // Remove the file from disk only after the DB records are gone
-  if (isInsideUploadDir(paper.filePath)) await fs.unlink(paper.filePath).catch(() => {});
+  // Remove the permanent copy from Vercel Blob
+  if (paper.pdfUrl) {
+    await del(paper.pdfUrl).catch((e) => console.warn('[paperService] Blob delete failed:', e.message));
+  }
+
+  // Remove the temporary local copy, only if it lives inside the upload directory
+  if (paper.filePath && isInsideUploadDir(paper.filePath)) {
+    await fs.unlink(paper.filePath).catch(() => { });
+  }
   return { deleted: true };
 }
 
