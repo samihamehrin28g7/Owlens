@@ -31,6 +31,7 @@ const paperSchema = new Schema({
   title: { type: String, default: 'Untitled paper', trim: true, maxlength: 300 },
   originalFileName: { type: String, trim: true, maxlength: 300 },
   filePath: { type: String, required: true },
+  pdfUrl: { type: String },
   fileSizeBytes: { type: Number, required: true, min: 1, max: MAX_PDF_BYTES },
   extractedText: { type: String, select: false }, // large field, loaded only when needed
   sections: { type: [sectionSchema], select: false }, // large, loaded on demand
